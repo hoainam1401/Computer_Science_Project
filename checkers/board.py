@@ -1,7 +1,8 @@
 import pygame
 
-from .constants import (BLUE, BOARD_BORDER, COLS, DARK_SQUARE, HEADER_HEIGHT,
-                        HEIGHT, LIGHT_SQUARE, RED, ROWS, SQUARE_SIZE, WIDTH)
+from .constants import (BLUE, BOARD_BORDER, BOARD_WIDTH, COLS, DARK_SQUARE,
+                        HEADER_HEIGHT, HEIGHT, LIGHT_SQUARE, RED, ROWS,
+                        SQUARE_SIZE)
 from .piece import Piece
 
 
@@ -17,7 +18,7 @@ class Board:
         win.fill(LIGHT_SQUARE)
         # Draw board border
         pygame.draw.rect(
-            win, BOARD_BORDER, (0, HEADER_HEIGHT, WIDTH, HEIGHT - HEADER_HEIGHT), 3
+            win, BOARD_BORDER, (0, HEADER_HEIGHT, BOARD_WIDTH, HEIGHT - HEADER_HEIGHT), 3
         )
 
         for row in range(ROWS):
@@ -34,7 +35,32 @@ class Board:
                     )
 
     def evaluate(self):
-        return self.blue_left - self.red_left + (self.blue_kings - self.red_kings) * 0.5
+        """Static evaluation from Green's (BLUE) perspective."""
+        score = 0.0
+        for row in range(ROWS):
+            for col in range(COLS):
+                piece = self.board[row][col]
+                if piece == 0:
+                    continue
+                sign = 1.0 if piece.color == BLUE else -1.0
+                if piece.king:
+                    value = 2.15
+                else:
+                    advance = (
+                        row / (ROWS - 1)
+                        if piece.color == BLUE
+                        else (ROWS - 1 - row) / (ROWS - 1)
+                    )
+                    value = 1.0 + 0.32 * advance
+                    home_row = ROWS - 1 if piece.color == BLUE else 0
+                    if row == home_row:
+                        value += 0.08
+                center = 1.0 - abs(col - 3.5) / 3.5
+                value += 0.10 * center
+                score += sign * value
+        # Small random-free tie-break nudges are already positional; keep
+        # counters in the formula so mocked/partial boards still evaluate.
+        return score + 0.01 * ((self.blue_left - self.red_left) + (self.blue_kings - self.red_kings))
 
     def get_all_pieces(self, color):
         pieces = []
@@ -51,7 +77,7 @@ class Board:
         )
         piece.move(row, col)
 
-        if row == ROWS - 1 or row == 0:
+        if not piece.king and (row == ROWS - 1 or row == 0):
             piece.make_king()
             if piece.color == BLUE:
                 self.blue_kings += 1
@@ -85,6 +111,8 @@ class Board:
 
     def remove(self, pieces):
         for piece in pieces:
+            if piece == 0:
+                continue
             self.board[piece.row][piece.col] = 0
             if piece != 0:
                 if piece.color == RED:
@@ -101,14 +129,61 @@ class Board:
         return None
 
     def has_valid_moves(self, color):
-        pieces = self.get_all_pieces(color)
-        for piece in pieces:
-            valid_moves = self.get_valid_moves(piece)
-            if valid_moves:
-                return True
+        return bool(self.get_moves_for_color(color))
+
+    def has_capture(self, color):
+        for piece in self.get_all_pieces(color):
+            for skipped in self._compute_moves(piece).values():
+                if skipped:
+                    return True
         return False
 
+    def get_moves_for_color(self, color):
+        """Return [(piece, legal_moves)] for a color.
+
+        Enforces mandatory captures and keeps only terminal multi-jump
+        destinations, so each move is a complete legal turn (used by AI/search
+        and legal-move checks). ``get_valid_moves`` keeps intermediate landings
+        so the UI can show multi-jump steps one at a time.
+        """
+        pieces = self.get_all_pieces(color)
+        computed = [(piece, self._compute_moves(piece)) for piece in pieces]
+        captures_exist = any(
+            skipped for _, moves in computed for skipped in moves.values()
+        )
+        result = []
+        for piece, moves in computed:
+            if captures_exist:
+                moves = {pos: skipped for pos, skipped in moves.items() if skipped}
+                moves = self._terminal_captures(moves)
+            if moves:
+                result.append((piece, moves))
+        return result
+
+    @staticmethod
+    def _terminal_captures(moves):
+        if len(moves) <= 1:
+            return moves
+        skipped_sets = {
+            pos: frozenset(skipped) for pos, skipped in moves.items()
+        }
+        terminal = {}
+        for pos, skipped in moves.items():
+            own = skipped_sets[pos]
+            if any(own < other for other in skipped_sets.values()):
+                continue
+            terminal[pos] = skipped
+        return terminal
+
     def get_valid_moves(self, piece):
+        moves = self._compute_moves(piece)
+        if not moves:
+            return {}
+        if self.has_capture(piece.color):
+            return {pos: skipped for pos, skipped in moves.items() if skipped}
+        return moves
+
+    def _compute_moves(self, piece):
         moves = {}
         left = piece.col - 1
         right = piece.col + 1
@@ -131,7 +206,8 @@ class Board:
 
         return moves
 
-    def _traverse_left(self, start, stop, step, color, left, skipped=[]):
+    def _traverse_left(self, start, stop, step, color, left, skipped=None):
+        skipped = skipped or []
         moves = {}
         last = []
         for r in range(start, stop, step):
@@ -154,12 +230,22 @@ class Board:
                         row = min(r + 3, ROWS)
                     moves.update(
                         self._traverse_left(
-                            r + step, row, step, color, left - 1, skipped=last
+                            r + step,
+                            row,
+                            step,
+                            color,
+                            left - 1,
+                            skipped=last + skipped,
                         )
                     )
                     moves.update(
                         self._traverse_right(
-                            r + step, row, step, color, left + 1, skipped=last
+                            r + step,
+                            row,
+                            step,
+                            color,
+                            left + 1,
+                            skipped=last + skipped,
                         )
                     )
                 break
@@ -172,7 +258,8 @@ class Board:
 
         return moves
 
-    def _traverse_right(self, start, stop, step, color, right, skipped=[]):
+    def _traverse_right(self, start, stop, step, color, right, skipped=None):
+        skipped = skipped or []
         moves = {}
         last = []
         for r in range(start, stop, step):
@@ -195,12 +282,22 @@ class Board:
                         row = min(r + 3, ROWS)
                     moves.update(
                         self._traverse_left(
-                            r + step, row, step, color, right - 1, skipped=last
+                            r + step,
+                            row,
+                            step,
+                            color,
+                            right - 1,
+                            skipped=last + skipped,
                         )
                     )
                     moves.update(
                         self._traverse_right(
-                            r + step, row, step, color, right + 1, skipped=last
+                            r + step,
+                            row,
+                            step,
+                            color,
+                            right + 1,
+                            skipped=last + skipped,
                         )
                     )
                 break

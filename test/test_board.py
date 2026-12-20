@@ -76,6 +76,61 @@ class TestBoard(unittest.TestCase):
         # Red piece in corner has no valid moves
         self.assertFalse(self.board.has_valid_moves(RED))
 
+    def _empty_board(self):
+        board = Board()
+        board.board = [[0 for _ in range(8)] for _ in range(8)]
+        board.red_left = board.blue_left = 0
+        board.red_kings = board.blue_kings = 0
+        return board
+
+    def test_mandatory_capture_filters_quiet_moves(self):
+        board = self._empty_board()
+        red = Piece(4, 3, RED)
+        blue = Piece(3, 4, BLUE)
+        board.board[4][3] = red
+        board.board[3][4] = blue
+        board.red_left = board.blue_left = 1
+
+        moves = board.get_valid_moves(red)
+        self.assertEqual(set(moves.keys()), {(2, 5)})
+        self.assertEqual(moves[(2, 5)], [blue])
+
+    def test_multi_jump_collects_every_captured_piece(self):
+        board = self._empty_board()
+        red = Piece(6, 1, RED)
+        blue1 = Piece(5, 2, BLUE)
+        blue2 = Piece(3, 4, BLUE)
+        board.board[6][1] = red
+        board.board[5][2] = blue1
+        board.board[3][4] = blue2
+        board.red_left = 1
+        board.blue_left = 2
+
+        moves = board.get_valid_moves(red)
+        self.assertIn((2, 5), moves)
+        self.assertEqual(set(moves[(2, 5)]), {blue1, blue2})
+
+        # Legal-move generation for search/AI only yields completed chains.
+        legal = board.get_moves_for_color(RED)
+        self.assertEqual(len(legal), 1)
+        legal_piece, legal_moves = legal[0]
+        self.assertIs(legal_piece, red)
+        self.assertEqual(set(legal_moves.keys()), {(2, 5)})
+        self.assertEqual(len(legal_moves[(2, 5)]), 2)
+
+    def test_king_promotion_counted_once(self):
+        board = self._empty_board()
+        blue = Piece(1, 1, BLUE)
+        board.board[1][1] = blue
+        board.blue_left = 1
+
+        board.move(blue, 0, 2)
+        self.assertTrue(blue.king)
+        self.assertEqual(board.blue_kings, 1)
+
+        board.move(blue, 0, 3)
+        self.assertEqual(board.blue_kings, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

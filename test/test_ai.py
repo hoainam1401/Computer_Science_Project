@@ -62,6 +62,23 @@ class TestMinimaxAlgorithm(unittest.TestCase):
         self.mock_board.remove.assert_called_once_with(self.mock_piece)
         self.assertEqual(result, self.mock_board)
 
+    def test_minimax_minimizes_for_red_on_real_board(self):
+        from checkers.board import Board
+
+        board = Board()
+
+        def signature(b):
+            return sorted(
+                (piece.row, piece.col, piece.color, piece.king)
+                for row in b.board
+                for piece in row
+                if piece != 0
+            )
+
+        _, best = minimax(board, 1, False, None)
+        self.assertIsNotNone(best)
+        self.assertNotEqual(signature(best), signature(board))
+
     def test_get_all_moves(self):
         # Mock the board's methods
         self.mock_board.get_all_pieces.return_value = [self.mock_piece]
