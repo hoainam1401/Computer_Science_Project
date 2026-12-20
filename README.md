@@ -15,6 +15,16 @@ A polished checkers game in Python with AI, built with Pygame and OOP.
 - AI uses minimax with alpha-beta pruning, positional evaluation, capture-first ordering, and background search so the UI stays responsive
 - Draw after 40 full moves without a capture or promotion; no legal moves loses
 
+## Preview
+
+<p align="center">
+  <img src="preview/demo.gif" alt="Animated gameplay demo showing the menu, capturing a piece, and the game-over screen" width="760">
+</p>
+
+| Menu | Gameplay | Game Over |
+| --- | --- | --- |
+| <img src="preview/menu.png" alt="Main menu with mode, difficulty, and color selection" width="330"> | <img src="preview/gameplay.png" alt="Gameplay with selected piece, valid moves, and sidebar HUD" width="330"> | <img src="preview/gameover.png" alt="Game over screen with confetti and result buttons" width="330"> |
+
 ## Installation and Usage
 
 1. Clone the repository:
